@@ -157,6 +157,7 @@ internal static class IcallWeaver
         MemoryStream pdbOutput = null;
         if (hasSymbols)
         {
+            RemoveTypeDefinitionDocuments(module);
             pdbOutput = new MemoryStream();
             writerParams.WriteSymbols = true;
             writerParams.SymbolWriterProvider = new PortablePdbWriterProvider();
@@ -171,6 +172,37 @@ internal static class IcallWeaver
     }
 
     // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Kind of the pdb record that lists the files a type is declared in when no method body
+    /// places it there (a type with only fields, or such parts of a partial type).
+    /// </summary>
+    private static readonly Guid TypeDefinitionDocumentsKind = new Guid("932E74BC-DBA9-4478-8D46-0F32A7BAB3D3");
+
+    /// <summary>
+    /// Drops the TypeDefinitionDocuments records. Cecil writes the document table anew, holding only
+    /// the documents sequence points name, but copies these records' blobs unchanged: their document
+    /// numbers would then name another file, or a row past the end of the table.
+    /// </summary>
+    /// <remarks>
+    /// Reads the records of every type, not only of those that report some: Cecil reads them
+    /// lazily, and a type first asked while the module is written looks them up under its new row
+    /// number, taking the records of the type that had that row before.
+    /// </remarks>
+    private static void RemoveTypeDefinitionDocuments(ModuleDefinition module)
+    {
+        foreach (var type in AllTypes(module))
+        {
+            var records = type.CustomDebugInformations;
+            for (int i = records.Count - 1; i >= 0; --i)
+            {
+                if (records[i].Identifier == TypeDefinitionDocumentsKind)
+                {
+                    records.RemoveAt(i);
+                }
+            }
+        }
+    }
 
     private static ModuleDefinition ReadModule(byte[] assemblyBytes, byte[] pdbBytes, out bool hasSymbols)
     {

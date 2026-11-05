@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <list>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -2016,6 +2019,81 @@ void test_suite()
 		};
 		EXPECT_NOTHROWS(expression());
 	};
+
+	TEST_CASE("dotnetpp : optimized compile writes symbols on request")
+	{
+		auto expression = [&]()
+		{
+			const auto has_option = [](const std::vector<std::string>& args, const std::string& option)
+			{
+				return std::any_of(args.begin(), args.end(), [&](const std::string& arg)
+				{
+					return arg.rfind(option, 0) == 0;
+				});
+			};
+			const auto get_rsp_lines = [](const dotnet::compiler_params& params)
+			{
+				std::vector<std::string> lines;
+				std::istringstream rsp(dotnet::create_compile_rsp(params));
+				for(std::string line; std::getline(rsp, line);)
+				{
+					lines.push_back(line);
+				}
+				return lines;
+			};
+			dotnet::compiler_params params;
+			params.files = {DATA_DIR DOTNETPP_TESTS_FIXTURE};
+			params.output_name = DATA_DIR "dotnetpp_tests_managed_symbols.dll";
+			params.debug = false;
+			const auto optimized = dotnet::create_compile_command_detailed(params).args;
+			EXPECT(has_option(optimized, "-optimize"));
+			EXPECT(!has_option(optimized, "-debug"));
+			EXPECT(!has_option(get_rsp_lines(params), "-debug"));
+			params.debug_symbols = true;
+			const auto optimized_with_symbols = dotnet::create_compile_command_detailed(params).args;
+			EXPECT(has_option(optimized_with_symbols, "-optimize"));
+			EXPECT(has_option(optimized_with_symbols, "-debug"));
+			EXPECT(has_option(get_rsp_lines(params), "-optimize"));
+			EXPECT(has_option(get_rsp_lines(params), "-debug"));
+			params.debug = true;
+			params.debug_symbols = false;
+			const auto debug = dotnet::create_compile_command_detailed(params).args;
+			EXPECT(!has_option(debug, "-optimize"));
+			EXPECT(has_option(debug, "-debug"));
+#if DOTNETPP_BACKEND_CORECLR
+			// csc writes a portable pdb beside the dll; older mcs writes an mdb instead.
+			params.debug = false;
+			params.debug_symbols = true;
+			const char* pdb = DATA_DIR "dotnetpp_tests_managed_symbols.pdb";
+			std::remove(pdb);
+			EXPECT(dotnet::compile(params) == true);
+			const bool has_pdb = std::ifstream(pdb).good();
+			EXPECT(has_pdb);
+#endif
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+
+#if DOTNETPP_BACKEND_CORECLR
+	TEST_CASE("dotnetpp : a woven pdb names no wrong file for a type")
+	{
+		auto expression = [&]()
+		{
+			const std::string output = DATA_DIR "dotnetpp_tests_symbols.dll";
+			dotnet::compiler_params params;
+			params.files = {DATA_DIR "managed/symbols.cs", DATA_DIR "managed/symbols_fields.cs"};
+			params.output_name = output;
+			EXPECT(dotnet::compile(params) == true);
+			dotnet::domain child("dotnetpp_symbols");
+			auto assembly = child.get_assembly(output);
+			auto count_wrong = dotnet::make_method_invoker<int(std::string)>(assembly.get_type("Tests", "SymbolsCheck"),
+																			  "CountWrongTypeDocuments");
+			const int wrong = count_wrong(output);
+			EXPECT(wrong == 0);
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+#endif
 
 #if DOTNETPP_BACKEND_CORECLR
 	TEST_CASE("dotnetpp : runtime selection and compile surface")

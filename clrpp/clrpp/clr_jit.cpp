@@ -258,7 +258,14 @@ auto build_csc_args(const compiler_params& params, csc_arg_style style) -> std::
 		args.emplace_back("-nowarn:0649");
 	}
 
-	args.emplace_back(params.debug ? "-debug:portable" : "-optimize");
+	if(!params.debug)
+	{
+		args.emplace_back("-optimize");
+	}
+	if(params.debug || params.debug_symbols)
+	{
+		args.emplace_back("-debug:portable");
+	}
 
 	if(params.unsafe)
 	{

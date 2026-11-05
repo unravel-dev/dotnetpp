@@ -70,6 +70,9 @@ struct compiler_params
 	// Debug or Optimized?
 	bool debug{true};
 
+	// Write debug symbols beside the output also when optimized; a debug build always writes them
+	bool debug_symbols{false};
+
 	// Unsafe mode
 	bool unsafe{true};
 

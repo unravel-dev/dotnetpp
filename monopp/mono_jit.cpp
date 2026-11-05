@@ -362,13 +362,13 @@ auto create_compile_command(const compiler_params& params) -> std::string
 		command += " -nowarn:0649";
 	}
 
-	if(params.debug)
-	{
-		command += " -debug";
-	}
-	else
+	if(!params.debug)
 	{
 		command += " -optimize";
+	}
+	if(params.debug || params.debug_symbols)
+	{
+		command += " -debug";
 	}
 
 	if(params.unsafe)
@@ -455,13 +455,13 @@ auto create_compile_command_detailed(const compiler_params& params) -> compile_c
 		cmd.args.emplace_back("-nowarn:0649");
 	}
 
-	if(params.debug)
-	{
-		cmd.args.emplace_back("-debug");
-	}
-	else
+	if(!params.debug)
 	{
 		cmd.args.emplace_back("-optimize");
+	}
+	if(params.debug || params.debug_symbols)
+	{
+		cmd.args.emplace_back("-debug");
 	}
 
 	if(params.unsafe)
@@ -521,7 +521,10 @@ auto create_compile_rsp(const compiler_params& p) -> std::string
         rsp << "-nowarn:0649\n";
     }
 
-    rsp << (p.debug ? "-debug\n" : "-optimize\n");
+    if (!p.debug)
+        rsp << "-optimize\n";
+    if (p.debug || p.debug_symbols)
+        rsp << "-debug\n";
     if (p.unsafe)
         rsp << "-unsafe\n";
 
