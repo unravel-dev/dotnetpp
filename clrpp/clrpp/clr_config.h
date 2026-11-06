@@ -72,7 +72,11 @@ enum class runtime_host
 	/// The runtime library of the newest shared framework at or above the target version is
 	/// loaded directly and handed the assembly list. The only option where no hostfxr ships,
 	/// such as the Android runtime packs.
-	coreclr
+	coreclr,
+	/// The runtime a web page started (the .NET browser runtime, booted by dotnet.js before the native code
+	/// runs). Nothing is loaded or searched: the page's managed code hands the bridge's Bootstrap over with
+	/// clrpp_set_browser_bootstrap before clr::init.
+	browser
 };
 
 } // namespace clr

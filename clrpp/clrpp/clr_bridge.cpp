@@ -129,6 +129,9 @@ struct bridge_state
 	uint32_t coreclr_domain_id = 0;
 	coreclr_create_delegate_fn create_delegate_fn = nullptr;
 
+	// browser host: the bridge's Bootstrap, handed over by the page's managed code.
+	void* browser_bootstrap = nullptr;
+
 	std::string managed_assembly_path;
 	std::string dotnet_root;
 	std::string dotnet_version = default_dotnet_version();
@@ -844,6 +847,50 @@ void release_failed_start()
 	}
 	s.context = nullptr;
 }
+
+/// Fills the export table from the bridge's Bootstrap and wires the native callbacks into it.
+auto bind_bridge(bootstrap_fn bootstrap) -> bool
+{
+	auto& s = state();
+	constexpr int32_t expected_count = static_cast<int32_t>(sizeof(exports) / sizeof(void*));
+	static_assert(sizeof(exports) == expected_count * sizeof(void*),
+				  "clrpp: exports table must be plain function pointers");
+
+	int32_t actual_count = bootstrap(nullptr, 0);
+	if(actual_count != expected_count)
+	{
+		log_message("clrpp: bridge export count mismatch (native " + std::to_string(expected_count) +
+						" vs managed " + std::to_string(actual_count) + ")",
+					"error");
+		return false;
+	}
+
+	bootstrap(reinterpret_cast<void**>(&s.table), expected_count);
+	s.table.set_log_callback(reinterpret_cast<void*>(&native_log_callback));
+	s.table.internal_calls_install(reinterpret_cast<void*>(&native_icall_resolver),
+								   reinterpret_cast<void*>(&native_pending_exception_query));
+	return true;
+}
+
+/// Binds the bridge on the runtime a web page already started.
+auto initialize_in_browser() -> bool
+{
+	auto& s = state();
+	if(s.browser_bootstrap == nullptr)
+	{
+		log_message("clrpp: the page handed over no bridge (clrpp_set_browser_bootstrap)", "error");
+		return false;
+	}
+	if(!bind_bridge(reinterpret_cast<bootstrap_fn>(s.browser_bootstrap)))
+	{
+		return false;
+	}
+	s.host = runtime_host::browser;
+	s.alive = true;
+	log_message("clrpp: bound to the page's .NET runtime", "trace");
+	return true;
+}
+
 } // namespace
 
 auto initialize(const std::string& assembly_dir,
@@ -866,6 +913,10 @@ auto initialize(const std::string& assembly_dir,
 	if(!preferred_dotnet_version.empty())
 	{
 		s.preferred_dotnet_version = preferred_dotnet_version;
+	}
+	if(host == runtime_host::browser)
+	{
+		return initialize_in_browser();
 	}
 
 	std::string bridge_dir;
@@ -906,32 +957,16 @@ auto initialize(const std::string& assembly_dir,
 		return false;
 	}
 
-	// -- bootstrap the export table ----------------------------------------
-	constexpr int32_t expected_count = static_cast<int32_t>(sizeof(exports) / sizeof(void*));
-	static_assert(sizeof(exports) == expected_count * sizeof(void*),
-				  "clrpp: exports table must be plain function pointers");
-
-	int32_t actual_count = bootstrap(nullptr, 0);
-	if(actual_count != expected_count)
+	if(!bind_bridge(bootstrap))
 	{
-		log_message("clrpp: bridge export count mismatch (native " + std::to_string(expected_count) +
-						" vs managed " + std::to_string(actual_count) + ")",
-					"error");
 		release_failed_start();
 		return false;
 	}
-
-	bootstrap(reinterpret_cast<void**>(&s.table), expected_count);
 
 	s.managed_assembly_path = managed_dll;
 	s.dotnet_root = runtime.dotnet_root;
 	s.host = use_hostfxr ? runtime_host::hostfxr : runtime_host::coreclr;
 	s.alive = true;
-
-	// -- wire native callbacks ----------------------------------------------
-	s.table.set_log_callback(reinterpret_cast<void*>(&native_log_callback));
-	s.table.internal_calls_install(reinterpret_cast<void*>(&native_icall_resolver),
-								   reinterpret_cast<void*>(&native_pending_exception_query));
 
 	log_message("clrpp: runtime " + s.runtime_version + " initialized through " +
 					(use_hostfxr ? "hostfxr" : "coreclr") + " (bridge: " + s.managed_assembly_path + ")",
@@ -1002,3 +1037,12 @@ auto runtime_framework_dir() -> const std::string&
 } // namespace bridge_detail
 
 } // namespace clr
+
+#if defined(__EMSCRIPTEN__)
+/// The page's managed code hands the bridge's Bootstrap over (runtime_host::browser) before clr::init: its
+/// address, taken in C# with &Clrpp.Bridge.Bootstrap.
+extern "C" void clrpp_set_browser_bootstrap(void* bootstrap)
+{
+	clr::state().browser_bootstrap = bootstrap;
+}
+#endif
