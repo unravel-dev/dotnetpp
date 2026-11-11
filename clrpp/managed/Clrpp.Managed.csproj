@@ -18,6 +18,10 @@
     <Configuration>Release</Configuration>
     <Configurations>Release</Configurations>
     <Optimize>true</Optimize>
+    <!-- One bridge for every processor: a host ships this file to devices of another one (an editor on x64
+         to an arm64 phone). Without it a Platform=x64 in the environment, which a Visual Studio developer
+         prompt sets, builds it for x64 only, and the runtime of any other processor refuses to load it. -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
     <!-- NuGet dependencies (Mono.Cecil) must land next to the bridge dll. -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
