@@ -30,7 +30,7 @@ auto get_registry_mutex() -> std::mutex&
 
 } // namespace
 
-auto weave_assembly(const std::string& assembly_path) -> bool
+auto weave_assembly(const std::string& assembly_path, const std::vector<std::string>& reference_locations) -> bool
 {
 	if(!bridge_alive())
 	{
@@ -39,7 +39,13 @@ auto weave_assembly(const std::string& assembly_path) -> bool
 		return false;
 	}
 
-	return bridge().weave_assembly(assembly_path.c_str()) >= 0;
+	std::string folders;
+	for(const auto& location : reference_locations)
+	{
+		folders += location;
+		folders += '\n';
+	}
+	return bridge().weave_assembly(assembly_path.c_str(), folders.c_str()) >= 0;
 }
 
 void add_internal_call(const std::string& name, void* func)

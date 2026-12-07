@@ -32,6 +32,7 @@ public:
 
 	auto is_static() const -> bool;
 
+	/// The attribute instances the field carries, made anew by each call.
 	auto get_attributes() const -> std::vector<clr_object>;
 
 	auto has_attribute_fullname(const std::string& attribute_full_name) const -> bool;
@@ -67,6 +68,9 @@ public:
 protected:
 	void generate_meta(const clr_type& declaring_type);
 
+	/// The type names of the field's attributes, read once and kept in its metadata.
+	auto get_attribute_type_names() const -> const std::vector<clr_attribute_type_names>&;
+
 	auto is_valuetype() const -> bool;
 
 	clr_type type_;
@@ -78,8 +82,8 @@ protected:
 
 struct clr_field::meta_info : clr_member_meta_info
 {
-	mutable std::vector<clr_object> attributes;
-	mutable bool attributes_cached = false;
+	mutable std::vector<clr_attribute_type_names> attribute_types;
+	mutable bool attribute_types_cached = false;
 };
 
 void reset_field_cache();

@@ -89,33 +89,50 @@ auto clr_field::get_attributes() const -> std::vector<clr_object>
 	{
 		return {};
 	}
-	if(!meta_->attributes_cached)
+	return fetch_managed_objects([this](clr_handle* buffer, int32_t count)
+								 { return bridge().field_get_attributes(field_, buffer, count); });
+}
+
+auto clr_field::get_attribute_type_names() const -> const std::vector<clr_attribute_type_names>&
+{
+	static const std::vector<clr_attribute_type_names> none;
+	if(!meta_)
 	{
-		meta_->attributes = fetch_managed_objects(
-			[this](clr_handle* buffer, int32_t count)
-			{ return bridge().field_get_attributes(field_, buffer, count); });
-		meta_->attributes_cached = true;
+		return none;
 	}
-	return meta_->attributes;
+	if(!meta_->attribute_types_cached)
+	{
+		meta_->attribute_types = clr::get_attribute_type_names(get_attributes());
+		meta_->attribute_types_cached = true;
+	}
+	return meta_->attribute_types;
 }
 
 auto clr_field::has_attribute_fullname(const std::string& attribute_full_name) const -> bool
 {
-	return has_attribute_by_fullname(get_attributes(), attribute_full_name);
+	return has_attribute_type_fullname(get_attribute_type_names(), attribute_full_name);
 }
 
 auto clr_field::has_attribute(const std::string& attribute_name) const -> bool
 {
-	return has_attribute_by_name(get_attributes(), attribute_name);
+	return has_attribute_type_name(get_attribute_type_names(), attribute_name);
 }
 
 auto clr_field::get_attribute_fullname(const std::string& attribute_full_name) const -> clr_object
 {
+	if(!has_attribute_fullname(attribute_full_name))
+	{
+		return {};
+	}
 	return find_attribute_by_fullname(get_attributes(), attribute_full_name);
 }
 
 auto clr_field::get_attribute(const std::string& attribute_name) const -> clr_object
 {
+	if(!has_attribute(attribute_name))
+	{
+		return {};
+	}
 	return find_attribute_by_name(get_attributes(), attribute_name);
 }
 

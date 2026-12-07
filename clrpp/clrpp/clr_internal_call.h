@@ -3,7 +3,9 @@
 #include "clr_config.h"
 #include "clr_type_conversion.h"
 
+#include <string>
 #include <type_traits>
+#include <vector>
 
 namespace clr
 {
@@ -66,10 +68,16 @@ auto find_internal_call(const std::string& name) -> void*;
  *
  * weave_assembly can also be called directly on an existing dll (rewrites
  * dll/pdb in place). Requires Mono.Cecil.dll next to Clrpp.Managed.dll.
+ * reference_locations are the folders of the assemblies it references (the
+ * compile's references_locations): the weaver reads an attribute whose
+ * argument is an enum declared in another assembly from that assembly, which
+ * it looks for in the dll's own folder, then in these, then among the
+ * runtime's own assemblies.
  * Returns false on error; an assembly without [InternalCall] externs is a
  * successful no-op.
  */
-auto weave_assembly(const std::string& assembly_path) -> bool;
+auto weave_assembly(const std::string& assembly_path, const std::vector<std::string>& reference_locations = {})
+	-> bool;
 
 /// Allocate an interop string the managed side will free (CoTaskMem on
 /// Windows, malloc elsewhere - matches Marshal.FreeCoTaskMem).

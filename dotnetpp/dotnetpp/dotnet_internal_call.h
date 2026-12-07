@@ -3,6 +3,9 @@
 #include "dotnet_config.h"
 #include "dotnet_type_conversion.h"
 
+#include <string>
+#include <vector>
+
 #if DOTNETPP_BACKEND_MONO
 #include <monopp/mono_internal_call.h>
 
@@ -14,7 +17,7 @@ using mono::internal_call_registry;
 
 /// Icall IL weaving is a coreclr-only compile step (mono handles
 /// [MethodImpl(InternalCall)] natively); successful no-op on this backend.
-inline auto weave_assembly(const std::string&) -> bool
+inline auto weave_assembly(const std::string&, const std::vector<std::string>& = {}) -> bool
 {
 	return true;
 }

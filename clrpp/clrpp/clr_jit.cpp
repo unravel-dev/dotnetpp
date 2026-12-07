@@ -579,7 +579,7 @@ auto compile(const compiler_params& params) -> bool
 	{
 		// Part of compilation on this backend: rewrite mono-style
 		// [InternalCall] externs with real bodies (see clr_internal_call.h).
-		result = weave_assembly(params.output_name);
+		result = weave_assembly(params.output_name, params.references_locations);
 	}
 
 	return result;

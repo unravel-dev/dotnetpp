@@ -116,7 +116,7 @@ struct array_element_is_direct
 };
 
 /// Pin-once + memcpy is only valid when both the native T and the managed
-/// element layout are trivially copyable (POD converters like Color↔ColorF).
+/// element layout are trivially copyable (POD converters like Color<->ColorF).
 /// Handle wrappers (managed_ptr) must go through array_get/set_element.
 template <typename T>
 struct array_element_is_pinnable
@@ -639,6 +639,42 @@ struct clr_converter<std::vector<T>>
 			return {};
 		}
 		return clr_array<T>(managed_ptr::share(obj.get())).to_vector();
+	}
+};
+
+/// string[] <-> std::vector<std::string>: each element converts as a string does, and a null element reads as an
+/// empty string.
+template <>
+struct clr_converter<std::vector<std::string>>
+{
+	using native_type = std::vector<std::string>;
+	using managed_type = managed_ptr;
+
+	static auto to_managed(const native_type& obj) -> managed_type
+	{
+		std::vector<clr_object> strings;
+		strings.reserve(obj.size());
+		for(const auto& value : obj)
+		{
+			strings.emplace_back(clr_converter<std::string>::to_managed(value));
+		}
+		const auto string_type = clr_assembly::get_corlib().get_type("System.String");
+		return clr_array<clr_object>(strings, string_type).get_managed_ptr();
+	}
+
+	static auto from_managed(const managed_type& obj) -> native_type
+	{
+		if(!obj)
+		{
+			return {};
+		}
+		const clr_array<clr_object> array(managed_ptr::share(obj.get()));
+		native_type values(array.size());
+		for(size_t i = 0; i < values.size(); ++i)
+		{
+			values[i] = clr_converter<std::string>::from_managed(array.get(i).get_managed_ptr());
+		}
+		return values;
 	}
 };
 } // namespace clr

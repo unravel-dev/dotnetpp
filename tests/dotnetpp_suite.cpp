@@ -160,6 +160,33 @@ auto MonoppTest_NativeTypeName(const dotnet::type& type) -> std::string
 	return type.valid() ? type.get_fullname() : std::string{};
 }
 
+auto MonoppTest_NativeJoinStrings(const std::vector<std::string>& values) -> std::string
+{
+	std::string text;
+	for(size_t i = 0; i < values.size(); ++i)
+	{
+		text += (i == 0 ? "" : "|") + values[i];
+	}
+	return text;
+}
+
+auto MonoppTest_NativeSplitStrings(const std::string& text) -> std::vector<std::string>
+{
+	std::vector<std::string> values(1);
+	for(const char c : text)
+	{
+		if(c == '|')
+		{
+			values.emplace_back();
+		}
+		else
+		{
+			values.back() += c;
+		}
+	}
+	return values;
+}
+
 // Bool-bearing struct by value in both directions.
 auto PackTest_NativeInvertPack(const dn_bool_pack& pack) -> dn_bool_pack
 {
@@ -246,6 +273,8 @@ void test_suite()
 			registry.add_internal_call("ThrowNativeTwice", dotnet_internal_call(MonoppTest_ThrowNativeTwice));
 			registry.add_internal_call("NativeAdd", dotnet_internal_call(MonoppTest_NativeAdd));
 			registry.add_internal_call("NativeTypeName", dotnet_internal_call(MonoppTest_NativeTypeName));
+			registry.add_internal_call("NativeJoinStrings", dotnet_internal_call(MonoppTest_NativeJoinStrings));
+			registry.add_internal_call("NativeSplitStrings", dotnet_internal_call(MonoppTest_NativeSplitStrings));
 
 			dotnet::internal_call_registry pack_registry("Tests.PackTest");
 			pack_registry.add_internal_call("NativeInvertPack",
@@ -1252,6 +1281,30 @@ void test_suite()
 		EXPECT_NOTHROWS(expression());
 	};
 
+	TEST_CASE("dotnetpp : string arrays")
+	{
+		auto expression = [&]()
+		{
+			auto assembly = domain.get_assembly(DATA_DIR "dotnetpp_tests_managed.dll");
+			auto type = assembly.get_type("Tests", "MonoppTest");
+
+			auto join = dotnet::make_method_invoker<std::string(std::vector<std::string>)>(type, "JoinStrings");
+			EXPECT(join(std::vector<std::string>{"a", "", "c"}) == "a||c");
+			EXPECT(join(std::vector<std::string>{}).empty());
+
+			auto make = dotnet::make_method_invoker<std::vector<std::string>()>(type, "MakeStringArray");
+			const auto made = make();
+			EXPECT(made.size() == 3u);
+			EXPECT(made[0] == "first");
+			EXPECT(made[1].empty());
+			EXPECT(made[2] == "third");
+
+			auto icalls = dotnet::make_method_invoker<bool()>(type, "CheckStringArrayIcalls");
+			EXPECT(icalls());
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+
 	TEST_CASE("dotnetpp : lists")
 	{
 		auto expression = [&]()
@@ -2096,6 +2149,30 @@ void test_suite()
 #endif
 
 #if DOTNETPP_BACKEND_CORECLR
+	TEST_CASE("dotnetpp : an attribute argument of another assembly's enum weaves")
+	{
+		auto expression = [&]()
+		{
+			// The library lies in another folder than the assembly woven, which finds it through the
+			// compile's reference locations alone.
+			dotnet::compiler_params library;
+			library.files = {DATA_DIR "managed/attribute_enum_library.cs"};
+			library.output_name = DATA_DIR "managed/dotnetpp_tests_attribute_enums.dll";
+			EXPECT(dotnet::compile(library) == true);
+
+			dotnet::compiler_params user;
+			user.files = {DATA_DIR "managed/attribute_enum_user.cs"};
+			user.output_name = DATA_DIR "dotnetpp_tests_attribute_enum_user.dll";
+			user.references = {"dotnetpp_tests_attribute_enums.dll"};
+			user.references_locations = {DATA_DIR "managed"};
+			EXPECT(dotnet::compile(user) == true);
+			EXPECT(dotnet::weave_assembly(user.output_name, user.references_locations) == true);
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+#endif
+
+#if DOTNETPP_BACKEND_CORECLR
 	TEST_CASE("dotnetpp : runtime selection and compile surface")
 	{
 		auto expression = [&]()
@@ -2293,6 +2370,61 @@ void test_suite()
 			auto round_trip =
 				dotnet::make_method_invoker<bool()>(assembly.get_type("Tests", "JsonSaver"), "RoundTrip");
 			EXPECT(round_trip() == true);
+		};
+		EXPECT_NOTHROWS(expression());
+		dotnet::set_log_handler("trace", trace_handler);
+		dotnet::set_log_handler("error", error_handler);
+		EXPECT(unloaded_cleanly);
+		EXPECT(!leaked);
+	};
+
+	TEST_CASE("dotnetpp : a domain whose member attributes were read unloads")
+	{
+		// The member caches outlive a domain's unload; an attribute instance kept in them would keep the domain
+		// alive through the values it holds.
+		const std::string domain_name = "dotnetpp_attribute_unload";
+		const auto default_handler = dotnet::get_log_handler("default");
+		const auto trace_handler = dotnet::get_log_handler("trace");
+		const auto error_handler = dotnet::get_log_handler("error");
+		bool unloaded_cleanly = false;
+		bool leaked = false;
+		auto capture = [&](const std::string& message)
+		{
+			if(message.find("domain '" + domain_name + "' unloaded cleanly") != std::string::npos)
+			{
+				unloaded_cleanly = true;
+			}
+			if(message.find("domain '" + domain_name + "' LEAKED") != std::string::npos)
+			{
+				leaked = true;
+			}
+			if(default_handler)
+			{
+				default_handler(message);
+			}
+		};
+		dotnet::set_log_handler("trace", capture);
+		dotnet::set_log_handler("error", capture);
+		auto expression = [&]()
+		{
+			dotnet::compiler_params params;
+			params.files = {DATA_DIR "managed/attribute_unload.cs"};
+			params.output_name = DATA_DIR "dotnetpp_tests_attribute_unload.dll";
+			EXPECT(dotnet::compile(params) == true);
+			dotnet::domain child(domain_name);
+			auto assembly = child.get_assembly(DATA_DIR "dotnetpp_tests_attribute_unload.dll");
+			auto type = assembly.get_type("Tests", "AttributeUnloadHolder");
+			auto field = type.get_field("noted");
+			EXPECT(field.has_attribute("UnloadNoteAttribute"));
+			EXPECT(field.has_attribute_fullname("Tests.UnloadNoteAttribute"));
+			EXPECT(!field.has_attribute("ObsoleteAttribute"));
+			EXPECT(field.get_attribute("UnloadNoteAttribute").valid());
+			EXPECT(!field.get_attribute("ObsoleteAttribute").valid());
+			EXPECT(field.get_attributes().size() == 1);
+			auto property = type.get_property("Noted");
+			EXPECT(property.has_attribute("UnloadNoteAttribute"));
+			EXPECT(property.get_attribute_fullname("Tests.UnloadNoteAttribute").valid());
+			EXPECT(property.get_attributes().size() == 1);
 		};
 		EXPECT_NOTHROWS(expression());
 		dotnet::set_log_handler("trace", trace_handler);

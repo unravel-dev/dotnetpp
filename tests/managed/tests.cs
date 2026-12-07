@@ -321,6 +321,16 @@ class MonoppTest
 		return new int[] { 1, 2, 3, 4 };
 	}
 
+	public static string JoinStrings(string[] values)
+	{
+		return string.Join("|", values);
+	}
+
+	public static string[] MakeStringArray()
+	{
+		return new string[] { "first", null, "third" };
+	}
+
 	public static List<int> MakeList()
 	{
 		return new List<int> { 1, 2, 3 };
@@ -415,6 +425,22 @@ class MonoppTest
 	// Type argument through an internal call (the engine's GetComponent shape).
 	[MethodImpl(MethodImplOptions.InternalCall)]
 	public static extern string NativeTypeName(Type type);
+
+	// String arrays through an internal call, both ways.
+	[MethodImpl(MethodImplOptions.InternalCall)]
+	public static extern string NativeJoinStrings(string[] values);
+
+	[MethodImpl(MethodImplOptions.InternalCall)]
+	public static extern string[] NativeSplitStrings(string text);
+
+	public static bool CheckStringArrayIcalls()
+	{
+		string[] split = NativeSplitStrings("a|b|");
+		return NativeJoinStrings(new string[] { "x", null, "z" }) == "x||z" &&
+			   NativeJoinStrings(new string[0]) == string.Empty &&
+			   NativeJoinStrings(null) == string.Empty &&
+			   split.Length == 3 && split[0] == "a" && split[1] == "b" && split[2] == string.Empty;
+	}
 
 	public static bool CheckTypeIcall()
 	{

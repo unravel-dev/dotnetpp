@@ -40,6 +40,7 @@ public:
 
 	auto is_readonly() const -> bool;
 
+	/// The attribute instances the property carries, made anew by each call.
 	auto get_attributes() const -> std::vector<clr_object>;
 
 	auto has_attribute_fullname(const std::string& attribute_full_name) const -> bool;
@@ -75,6 +76,9 @@ public:
 private:
 	void generate_meta(const clr_type& declaring_type);
 
+	/// The type names of the property's attributes, read once and kept in its metadata.
+	auto get_attribute_type_names() const -> const std::vector<clr_attribute_type_names>&;
+
 	clr_type type_;
 
 	non_owning_ptr<void> property_ = nullptr;
@@ -84,8 +88,8 @@ private:
 
 struct clr_property::meta_info : clr_member_meta_info
 {
-	mutable std::vector<clr_object> attributes;
-	mutable bool attributes_cached = false;
+	mutable std::vector<clr_attribute_type_names> attribute_types;
+	mutable bool attribute_types_cached = false;
 };
 
 void reset_property_cache();

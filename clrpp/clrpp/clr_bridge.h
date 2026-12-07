@@ -163,9 +163,12 @@ struct exports
 
 	// appended
 	/// Weaves mono-style [InternalCall] externs in the assembly file at the
-	/// given path (rewrites dll/pdb on disk). 1 = woven, 0 = nothing to do,
-	/// -1 = error (logged managed-side).
-	int32_t(CLRPP_CALLTYPE* weave_assembly)(const char*);
+	/// given path (rewrites dll/pdb on disk). The second string lists the
+	/// folders of its references, one a line, where the weaver looks for the
+	/// assemblies it must read (an attribute argument of an enum type declared
+	/// in another assembly). 1 = woven, 0 = nothing to do, -1 = error (logged
+	/// managed-side).
+	int32_t(CLRPP_CALLTYPE* weave_assembly)(const char*, const char*);
 	clr_handle(CLRPP_CALLTYPE* intern_handle)(clr_handle);
 	int32_t(CLRPP_CALLTYPE* is_debugger_attached)();
 	/// Pin a blittable-element array and return its data pointer. Released by

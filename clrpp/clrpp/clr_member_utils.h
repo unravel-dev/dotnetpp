@@ -44,23 +44,51 @@ inline auto find_attribute_by_fullname(const std::vector<clr_object>& attributes
 	return {};
 }
 
-inline auto has_attribute_by_name(const std::vector<clr_object>& attributes, const std::string& attribute_name)
-	-> bool
-{
-	return find_attribute_by_name(attributes, attribute_name).valid();
-}
-
-inline auto has_attribute_by_fullname(const std::vector<clr_object>& attributes,
-									  const std::string& attribute_full_name) -> bool
-{
-	return find_attribute_by_fullname(attributes, attribute_full_name).valid();
-}
-
 template<typename FillFn>
 auto fetch_managed_objects(FillFn fill) -> std::vector<clr_object>
 {
 	return fetch_and_map<clr_object>(fill,
 									 [](clr_handle handle) { return clr_object(managed_ptr::adopt(handle)); });
+}
+
+/// The type names of @p attributes, in order.
+inline auto get_attribute_type_names(const std::vector<clr_object>& attributes)
+	-> std::vector<clr_attribute_type_names>
+{
+	std::vector<clr_attribute_type_names> names;
+	names.reserve(attributes.size());
+	for(const auto& attr : attributes)
+	{
+		const auto& type = attr.get_type();
+		names.push_back({type.get_name(), type.get_fullname()});
+	}
+	return names;
+}
+
+inline auto has_attribute_type_name(const std::vector<clr_attribute_type_names>& names,
+									const std::string& attribute_name) -> bool
+{
+	for(const auto& entry : names)
+	{
+		if(entry.name == attribute_name)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+inline auto has_attribute_type_fullname(const std::vector<clr_attribute_type_names>& names,
+										const std::string& attribute_full_name) -> bool
+{
+	for(const auto& entry : names)
+	{
+		if(entry.fullname == attribute_full_name)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace clr

@@ -15,13 +15,17 @@ public static partial class Bridge
     /// Weaves mono-style internal calls in the assembly at the given path,
     /// rewriting the dll (and pdb) on disk. Invoked by the native side as
     /// part of compilation (clr::compile), never at load time.
+    /// referenceFoldersUtf8 lists the folders of the assembly's references,
+    /// one a line (may be null).
     /// Returns 1 when methods were woven, 0 when there was nothing to do,
     /// -1 on error (details are logged).
     /// </summary>
     [UnmanagedCallersOnly]
-    public static int WeaveAssembly(IntPtr pathUtf8)
+    public static int WeaveAssembly(IntPtr pathUtf8, IntPtr referenceFoldersUtf8)
     {
         var path = ReadUtf8(pathUtf8);
+        var referenceFolders = (ReadUtf8(referenceFoldersUtf8) ?? string.Empty)
+            .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
         try
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -30,7 +34,7 @@ public static partial class Bridge
                 return -1;
             }
 
-            return IcallWeaver.WeaveFile(path) ? 1 : 0;
+            return IcallWeaver.WeaveFile(path, referenceFolders) ? 1 : 0;
         }
         catch (Exception ex)
         {
@@ -77,16 +81,26 @@ internal static class IcallWeaver
     /// <summary>
     /// Weaves the assembly file in place (pdb rewritten alongside when it is
     /// a portable pdb; otherwise it is removed to avoid a stale mismatch).
+    /// The assemblies it references are looked for in its own folder, then in
+    /// referenceFolders, then among the runtime's own assemblies.
     /// Returns true when anything was woven.
     /// </summary>
-    internal static bool WeaveFile(string assemblyPath)
+    internal static bool WeaveFile(string assemblyPath, IEnumerable<string> referenceFolders)
     {
         var assemblyBytes = File.ReadAllBytes(assemblyPath);
         var pdbPath = Path.ChangeExtension(assemblyPath, ".pdb");
         var hadPdb = File.Exists(pdbPath);
         var pdbBytes = hadPdb ? File.ReadAllBytes(pdbPath) : null;
 
-        if (!Weave(ref assemblyBytes, ref pdbBytes))
+        var folders = new List<string>();
+        var ownFolder = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
+        if (!string.IsNullOrEmpty(ownFolder))
+        {
+            folders.Add(ownFolder);
+        }
+        folders.AddRange(referenceFolders ?? Enumerable.Empty<string>());
+
+        if (!Weave(ref assemblyBytes, ref pdbBytes, folders))
         {
             return false;
         }
@@ -110,11 +124,15 @@ internal static class IcallWeaver
     /// Rewrites [InternalCall] extern methods in the given image. Returns
     /// true and replaces the buffers when anything was woven. The pdb buffer
     /// is rewritten alongside (or dropped when the original could not be
-    /// read as a portable pdb).
+    /// read as a portable pdb). The image's references are looked for in
+    /// referenceFolders, then among the runtime's own assemblies: reading an
+    /// attribute whose argument is an enum declared in another assembly needs
+    /// that assembly.
     /// </summary>
-    internal static bool Weave(ref byte[] assemblyBytes, ref byte[] pdbBytes)
+    internal static bool Weave(ref byte[] assemblyBytes, ref byte[] pdbBytes, IEnumerable<string> referenceFolders)
     {
-        using var module = ReadModule(assemblyBytes, pdbBytes, out bool hasSymbols);
+        using var resolver = MakeResolver(referenceFolders);
+        using var module = ReadModule(assemblyBytes, pdbBytes, resolver, out bool hasSymbols);
 
         var targets = AllTypes(module)
             .SelectMany(type => type.Methods)
@@ -204,7 +222,27 @@ internal static class IcallWeaver
         }
     }
 
-    private static ModuleDefinition ReadModule(byte[] assemblyBytes, byte[] pdbBytes, out bool hasSymbols)
+    /// <summary>
+    /// The resolver of a module's references: the given folders in order,
+    /// then the runtime's own assemblies.
+    /// </summary>
+    private static DefaultAssemblyResolver MakeResolver(IEnumerable<string> referenceFolders)
+    {
+        var resolver = new DefaultAssemblyResolver();
+        foreach (var folder in referenceFolders ?? Enumerable.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                resolver.AddSearchDirectory(folder);
+            }
+        }
+        return resolver;
+    }
+
+    private static ModuleDefinition ReadModule(byte[] assemblyBytes,
+                                               byte[] pdbBytes,
+                                               IAssemblyResolver resolver,
+                                               out bool hasSymbols)
     {
         if (pdbBytes != null)
         {
@@ -212,6 +250,7 @@ internal static class IcallWeaver
             {
                 var readerParams = new ReaderParameters
                 {
+                    AssemblyResolver = resolver,
                     InMemory = true,
                     ReadingMode = ReadingMode.Immediate,
                     ReadSymbols = true,
@@ -231,6 +270,7 @@ internal static class IcallWeaver
         hasSymbols = false;
         var plainParams = new ReaderParameters
         {
+            AssemblyResolver = resolver,
             InMemory = true,
             ReadingMode = ReadingMode.Immediate,
         };

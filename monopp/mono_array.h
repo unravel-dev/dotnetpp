@@ -3,6 +3,7 @@
 #include "mono_config.h"
 #include "mono_domain.h"
 #include "mono_object.h"
+#include "mono_string.h"
 #include "mono_type_traits.h"
 #include <stdexcept>
 #include <type_traits>
@@ -423,6 +424,46 @@ struct mono_converter<std::vector<T>>
 			return {};
 		}
 		return mono_array<T>(mono_object(obj)).to_vector();
+	}
+};
+
+/// string[] <-> std::vector<std::string>: each element converts as a string does, and a null element reads as an
+/// empty string.
+template <>
+struct mono_converter<std::vector<std::string>>
+{
+	using native_type = std::vector<std::string>;
+	using managed_type = MonoObject*;
+
+	static auto to_managed(const native_type& obj) -> managed_type
+	{
+		const auto& domain = mono_domain::get_current_domain();
+		std::vector<mono_object> strings;
+		strings.reserve(obj.size());
+		for(const auto& value : obj)
+		{
+			strings.emplace_back(mono_string(domain, value));
+		}
+		return mono_array<mono_object>(strings, mono_type(mono_get_string_class())).get_internal_ptr();
+	}
+
+	static auto from_managed(const managed_type& obj) -> native_type
+	{
+		if(!obj)
+		{
+			return {};
+		}
+		const mono_array<mono_object> array{mono_object(obj)};
+		native_type values(array.size());
+		for(size_t i = 0; i < values.size(); ++i)
+		{
+			const auto element = array.get(i);
+			if(element.valid())
+			{
+				values[i] = mono_string(element).as_utf8();
+			}
+		}
+		return values;
 	}
 };
 } // namespace mono

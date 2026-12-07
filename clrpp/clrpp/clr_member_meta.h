@@ -4,9 +4,20 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace clr
 {
+
+/// The type of an attribute a member carries, by its names: what a member's cache keeps to answer
+/// has_attribute. The cache keeps no attribute instance: an instance holds whatever its constructor was given,
+/// values of a collectible context's types too, and a handle to it kept past that context's unload would keep
+/// the context alive.
+struct clr_attribute_type_names
+{
+	std::string name;
+	std::string fullname;
+};
 
 struct clr_member_meta_info
 {
