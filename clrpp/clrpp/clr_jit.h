@@ -28,7 +28,7 @@ struct compiler_paths
 	/// Use assembly_dir to point at an explicit bridge location instead.
 	std::string managed_dir = managed_runtime_dir();
 
-	/// Target .NET version as major.minor (e.g. "9.0"): the framework scripts
+	/// Target .NET version as major.minor (e.g. "10.0"): the framework scripts
 	/// compile against and the oldest runtime major that may start. Written
 	/// into the fallback runtimeconfig and retrievable via get_dotnet_version()
 	/// so tooling (csproj generation) stays consistent.
@@ -78,7 +78,7 @@ auto init(const compiler_paths& paths = {}, const debugging_config& debugging = 
 auto get_core_assembly_path() -> std::string;
 void shutdown();
 
-/// Target .NET version (major.minor, e.g. "9.0") configured at init.
+/// Target .NET version (major.minor, e.g. "10.0") configured at init.
 auto get_dotnet_version() -> const std::string&;
 
 /// The host that started the runtime (hostfxr or coreclr, never automatic) once init succeeded.
@@ -94,6 +94,35 @@ auto get_runtime_framework_dir() -> const std::string&;
 
 /// Whether the runtime that was started is of the preferred major.
 auto is_preferred_runtime() -> bool;
+
+/// A runtime (Microsoft.NETCore.App) or an SDK found in a dotnet root.
+struct dotnet_install
+{
+	std::string dotnet_root;
+	/// The folder name: "10.0.1", or "10.0.0-rc.2.25502.107" for a preview.
+	std::string version;
+};
+
+/// What is installed where init looks for a runtime, for telling the user why none will do.
+struct dotnet_installs
+{
+	/// The dotnet roots init searches, in order.
+	std::vector<std::string> roots;
+	/// The value of DOTNET_ROOT when it is the only root searched; empty when the usual places are.
+	std::string dotnet_root_variable;
+	/// Every runtime in the roots, previews included, which init never starts.
+	std::vector<dotnet_install> runtimes;
+	/// The SDKs in the roots that carry a C# compiler, previews included.
+	std::vector<dotnet_install> sdks;
+};
+
+/// Lists the runtimes and SDKs in the dotnet roots init would search with these paths
+/// (compiler_paths::config_dir, or DOTNET_ROOT, or the platform's usual places). Needs no init.
+auto find_dotnet_installs(const compiler_paths& paths = {}) -> dotnet_installs;
+
+/// The version of the SDK whose C# compiler compile() runs (e.g. "10.0.100"); empty when no SDK
+/// with a compiler is installed. Valid after init: the root of the started runtime is searched first.
+auto get_compiler_sdk_version() -> std::string;
 
 struct compiler_params
 {

@@ -93,5 +93,11 @@ using clr::get_runtime_version;
 using clr::get_runtime_framework_dir;
 using clr::is_preferred_runtime;
 
+/// What is installed where init looks for a runtime, and the SDK whose compiler compile() runs.
+using clr::dotnet_install;
+using clr::dotnet_installs;
+using clr::find_dotnet_installs;
+using clr::get_compiler_sdk_version;
+
 } // namespace dotnet
 #endif

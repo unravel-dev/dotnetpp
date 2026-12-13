@@ -182,7 +182,7 @@ struct exports
 // Runtime lifecycle, used by clr::init / clr::shutdown. managed_dir is the
 // bridge subfolder name probed next to assembly_dir/exe/cwd; empty means the
 // compile-time default (CLRPP_MANAGED_DIR). dotnet_version (major.minor,
-// e.g. "9.0") is used for the fallback runtimeconfig and exposed to tooling,
+// e.g. "10.0") is used for the fallback runtimeconfig and exposed to tooling,
 // and is the oldest major that may start; preferred_dotnet_version is the
 // major started when installed. Empty means the compile-time default. host
 // selects how the runtime starts.
@@ -202,6 +202,9 @@ auto runtime_version() -> const std::string&;
 auto runtime_framework_dir() -> const std::string&;
 /// The host that started the runtime; automatic before the first successful initialize.
 auto active_host() -> runtime_host;
+/// The dotnet roots initialize looks for runtimes in. An explicit override or DOTNET_ROOT expresses
+/// user intent and is the only root; otherwise every platform location, in order of preference.
+auto candidate_dotnet_roots(const std::string& override_root) -> std::vector<std::string>;
 
 } // namespace bridge_detail
 

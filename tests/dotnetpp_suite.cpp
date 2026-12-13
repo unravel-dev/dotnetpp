@@ -18,6 +18,11 @@
 
 #if DOTNETPP_BACKEND_CORECLR
 #include <clrpp/clr_bridge.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
 #endif
 
 /*
@@ -29,6 +34,38 @@
 
 namespace
 {
+#if DOTNETPP_BACKEND_CORECLR
+/// Makes every missing folder of a path with '/' separators.
+void make_folders(const std::string& path)
+{
+	for(auto slash = path.find('/', 1);; slash = path.find('/', slash + 1))
+	{
+		const auto folder = path.substr(0, slash);
+#ifdef _WIN32
+		_mkdir(folder.c_str());
+#else
+		mkdir(folder.c_str(), 0755);
+#endif
+		if(slash == std::string::npos)
+		{
+			return;
+		}
+	}
+}
+
+/// The versions of installs, sorted: a folder listing has no order.
+auto sorted_versions(const std::vector<dotnet::dotnet_install>& installs) -> std::vector<std::string>
+{
+	std::vector<std::string> versions;
+	for(const auto& install : installs)
+	{
+		versions.push_back(install.version);
+	}
+	std::sort(versions.begin(), versions.end());
+	return versions;
+}
+#endif
+
 struct dn_vec2
 {
 	float x;
@@ -2195,6 +2232,50 @@ void test_suite()
 			const auto language_version = std::to_string(target_major + CSHARP_VERSION_ABOVE_DOTNET_MAJOR);
 			EXPECT(rsp.find("-langversion:" + language_version) != std::string::npos);
 			EXPECT(rsp.find("net" + dotnet::get_dotnet_version()) != std::string::npos);
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+#endif
+
+#if DOTNETPP_BACKEND_CORECLR
+	TEST_CASE("dotnetpp : installed runtimes and SDKs are listed by root")
+	{
+		auto expression = [&]()
+		{
+			// A dotnet root of folders alone: three runtimes (one a preview), an SDK with a compiler, one
+			// without and a folder whose name is no version.
+			const std::string root = DATA_DIR "dotnetpp_tests_dotnet_root";
+			const std::string runtimes = root + "/shared/Microsoft.NETCore.App/";
+			make_folders(runtimes + "9.0.5");
+			make_folders(runtimes + "10.0.1");
+			make_folders(runtimes + "11.0.0-preview.1");
+			make_folders(root + "/sdk/10.0.100/Roslyn/bincore");
+			std::ofstream(root + "/sdk/10.0.100/Roslyn/bincore/csc.dll") << "";
+			make_folders(root + "/sdk/9.0.300");
+			make_folders(root + "/sdk/NuGetFallbackFolder");
+
+			dotnet::compiler_paths paths;
+			paths.config_dir = root;
+			const auto found = dotnet::find_dotnet_installs(paths);
+			EXPECT(found.roots == std::vector<std::string>{root});
+			EXPECT(found.dotnet_root_variable.empty());
+			EXPECT(sorted_versions(found.runtimes) == (std::vector<std::string>{"10.0.1", "11.0.0-preview.1", "9.0.5"}));
+			EXPECT(sorted_versions(found.sdks) == std::vector<std::string>{"10.0.100"});
+			EXPECT(!found.runtimes.empty() && found.runtimes.front().dotnet_root == root);
+
+			// The usual roots hold the runtime the suite started on, and the SDK that compiles its scripts is
+			// of the target version or newer.
+			const auto installed = dotnet::find_dotnet_installs();
+			const bool lists_started_runtime = std::any_of(installed.runtimes.begin(),
+														   installed.runtimes.end(),
+														   [](const dotnet::dotnet_install& install)
+														   {
+															   return install.version == dotnet::get_runtime_version();
+														   });
+			EXPECT(lists_started_runtime);
+			const auto sdk = dotnet::get_compiler_sdk_version();
+			EXPECT(!sdk.empty());
+			EXPECT(std::atoi(sdk.c_str()) >= std::atoi(dotnet::get_dotnet_version().c_str()));
 		};
 		EXPECT_NOTHROWS(expression());
 	};

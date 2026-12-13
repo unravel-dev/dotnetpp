@@ -330,9 +330,8 @@ auto has_hostfxr(const std::string& root) -> bool
 	}
 	return path_utils::path_exists(path_utils::path_join(fxr_dir, hostfxr_library_name()));
 }
+} // namespace
 
-/// The dotnet roots to look for runtimes in. An explicit override or DOTNET_ROOT expresses user
-/// intent and is the only root; otherwise every platform location, in order of preference.
 auto candidate_dotnet_roots(const std::string& override_root) -> std::vector<std::string>
 {
 	if(!override_root.empty())
@@ -392,6 +391,8 @@ auto candidate_dotnet_roots(const std::string& override_root) -> std::vector<std
 	return candidates;
 }
 
+namespace
+{
 using bootstrap_fn = int32_t(CLRPP_CALLTYPE*)(void**, int32_t);
 
 /// Finds Clrpp.Managed.dll. The bridge and its dependencies (Mono.Cecil, Microsoft.Diagnostics.*)

@@ -3,7 +3,7 @@ set(target_name clrpp)
 set(CLRPP_MANAGED_DIR "clrpp" CACHE STRING
 	"Subdirectory (relative to exe, cwd, or assembly_dir) where Clrpp.Managed runtime files are deployed and probed")
 
-set(CLRPP_DOTNET_VERSION "9.0" CACHE STRING
+set(CLRPP_DOTNET_VERSION "10.0" CACHE STRING
 	"Target .NET version (major.minor). Drives the bridge TargetFramework (net<ver>), the minimum SDK required to build it, and the native default_dotnet_version()")
 
 set(CLRPP_DOTNET_PREFERRED_VERSION "10.0" CACHE STRING

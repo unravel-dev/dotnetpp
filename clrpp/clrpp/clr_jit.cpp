@@ -101,7 +101,7 @@ auto find_reference_assemblies_dir() -> std::string
 	return {};
 }
 
-/// The C# version a project of the target framework defaults to (net5.0 -> 9, ..., net9.0 -> 13).
+/// The C# version a project of the target framework defaults to (net5.0 -> 9, ..., net10.0 -> 14).
 /// csc gets it explicitly, so the compiler of a newer SDK accepts no syntax the target's lacks.
 auto csharp_language_version() -> std::string
 {
@@ -133,35 +133,104 @@ auto clr_dotnet_executable() -> std::string
 	return "dotnet";
 }
 
-/// Locate the Roslyn compiler shipped with the preferred / newest SDK.
-auto find_csc_dll() -> std::string
+/// The Roslyn compiler of an SDK folder (<root>/sdk/<version>).
+auto get_sdk_csc_dll(const std::string& sdk_dir) -> std::string
+{
+	return sdk_dir + "/Roslyn/bincore/csc.dll";
+}
+
+/// The SDK whose compiler compile() runs: its version and csc.dll, both empty when there is none.
+struct compiler_sdk
+{
+	std::string version;
+	std::string csc_dll;
+};
+
+/// The SDK of sdk_dir whose compiler builds for target (major.minor): the highest of the target's major.minor,
+/// else the highest newer one. The compiler of an older SDK lacks the target's C# version. Empty when none
+/// qualifies.
+auto pick_compiler_sdk(const std::string& sdk_dir, const std::vector<int>& target) -> std::string
+{
+	std::string best;
+	std::vector<int> best_version;
+	bool best_matches = false;
+	for(const auto& name : path_utils::list_subdirectories(sdk_dir))
+	{
+		const auto version = path_utils::parse_version(name);
+		const bool is_too_old = version.empty() || (!target.empty() && version[0] < target[0]);
+		if(is_too_old || !path_utils::path_exists(get_sdk_csc_dll(path_utils::path_join(sdk_dir, name))))
+		{
+			continue;
+		}
+		const bool matches = version.size() >= 2 && target.size() >= 2 && version[0] == target[0] &&
+							 version[1] == target[1];
+		const bool is_better = best.empty() || (matches != best_matches
+													? matches
+													: std::lexicographical_compare(best_version.begin(),
+																				   best_version.end(),
+																				   version.begin(),
+																				   version.end()));
+		if(is_better)
+		{
+			best = name;
+			best_version = version;
+			best_matches = matches;
+		}
+	}
+	return best;
+}
+
+/// The Roslyn compiler shipped with the preferred / newest SDK: in the root of the started runtime first,
+/// then the roots init searches and the usual install places.
+auto find_compiler_sdk() -> compiler_sdk
 {
 	std::vector<std::string> roots;
 	if(!bridge_detail::dotnet_root().empty())
 	{
 		roots.push_back(bridge_detail::dotnet_root());
 	}
+	for(const auto& path : bridge_detail::candidate_dotnet_roots(g_comp_paths ? g_comp_paths->config_dir : std::string{}))
+	{
+		roots.push_back(path);
+	}
 	for(const auto& path : get_common_library_paths())
 	{
 		roots.push_back(path);
 	}
 
-	const auto preferred = path_utils::parse_version(get_dotnet_version());
+	const auto target = path_utils::parse_version(get_dotnet_version());
 	for(const auto& root : roots)
 	{
-		auto sdk_dir = root + "/sdk";
-		auto version = path_utils::pick_highest_version_subdir(sdk_dir, preferred);
-		if(version.empty())
+		const auto sdk_dir = root + "/sdk";
+		const auto version = pick_compiler_sdk(sdk_dir, target);
+		if(!version.empty())
 		{
-			continue;
-		}
-		auto csc = sdk_dir + "/" + version + "/Roslyn/bincore/csc.dll";
-		if(path_utils::path_exists(csc))
-		{
-			return csc;
+			return {version, get_sdk_csc_dll(sdk_dir + "/" + version)};
 		}
 	}
 	return {};
+}
+
+auto find_csc_dll() -> std::string
+{
+	return find_compiler_sdk().csc_dll;
+}
+
+/// The subfolders of folder (a runtime's or the SDKs' folder of each root) whose names start with a version,
+/// with the root they are in. keep picks which, by the subfolder's path.
+template<typename Keep>
+void append_installs(const std::string& root,
+					 const std::string& folder,
+					 const Keep& keep,
+					 std::vector<dotnet_install>& installs)
+{
+	for(const auto& name : path_utils::list_subdirectories(folder))
+	{
+		if(!path_utils::parse_version(name).empty() && keep(path_utils::path_join(folder, name)))
+		{
+			installs.push_back({root, name});
+		}
+	}
 }
 
 auto quote(const std::string& word) -> std::string
@@ -519,6 +588,38 @@ auto is_preferred_runtime() -> bool
 	const auto running = path_utils::parse_version(get_runtime_version());
 	const auto preferred = path_utils::parse_version(get_preferred_dotnet_version());
 	return !running.empty() && !preferred.empty() && running[0] == preferred[0];
+}
+
+auto find_dotnet_installs(const compiler_paths& paths) -> dotnet_installs
+{
+	dotnet_installs found;
+	found.roots = bridge_detail::candidate_dotnet_roots(paths.config_dir);
+	if(paths.config_dir.empty())
+	{
+		found.dotnet_root_variable = path_utils::get_env("DOTNET_ROOT");
+	}
+	const auto any = [](const std::string&)
+	{
+		return true;
+	};
+	const auto has_compiler = [](const std::string& sdk_dir)
+	{
+		return path_utils::path_exists(get_sdk_csc_dll(sdk_dir));
+	};
+	for(const auto& root : found.roots)
+	{
+		append_installs(root,
+						path_utils::path_join(path_utils::path_join(root, "shared"), "Microsoft.NETCore.App"),
+						any,
+						found.runtimes);
+		append_installs(root, path_utils::path_join(root, "sdk"), has_compiler, found.sdks);
+	}
+	return found;
+}
+
+auto get_compiler_sdk_version() -> std::string
+{
+	return find_compiler_sdk().version;
 }
 
 void shutdown()
