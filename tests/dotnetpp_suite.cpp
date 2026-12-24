@@ -2058,6 +2058,19 @@ void test_suite()
 			auto frame = dotnet::extract_relevant_stack_frame(sample);
 			EXPECT(frame.file_name.find("tests.cs") != std::string::npos);
 			EXPECT(frame.line == 42);
+
+			const std::string spaced = "System.Exception: Hello!\n"
+									   "   at Game.Mover.OnUpdate() in C:\\My Games\\First (1)\\Mover.cs:line 7\n";
+			frame = dotnet::extract_relevant_stack_frame(spaced);
+			EXPECT(frame.file_name == "C:\\My Games\\First (1)\\Mover.cs");
+			EXPECT(frame.line == 7);
+			EXPECT(dotnet::extract_relevant_stack_frame("System.Exception: Hello!\n").file_name.empty());
+#if DOTNETPP_BACKEND_MONO
+			const std::string with_offset = "  at Game.Mover.OnUpdate () [0x00012] in C:\\My Games\\First\\Mover.cs:7 \n";
+			frame = dotnet::extract_relevant_stack_frame(with_offset);
+			EXPECT(frame.file_name == "C:\\My Games\\First\\Mover.cs");
+			EXPECT(frame.line == 7);
+#endif
 		};
 		EXPECT_NOTHROWS(expression());
 	};

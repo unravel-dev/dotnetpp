@@ -3,7 +3,7 @@
 #include "mono_property_invoker.h"
 #include "mono_type.h"
 
-#include <regex>
+#include <algorithm>
 #include <sstream>
 
 BEGIN_MONO_INCLUDE
@@ -76,37 +76,56 @@ void raise_exception(const std::string& name_space, const std::string& class_nam
 	mono_raise_exception(exception);
 }
 
+namespace
+{
+/// Where a stack trace line names its source, "<path>.cs:line <number>" or "<path>.cs:<number>"; false when it names none.
+auto parse_source_location(const std::string& line, stack_frame_info& frame) -> bool
+{
+	static const std::string extension = ".cs:";
+	static const std::string line_word = "line ";
+	static const std::string path_start = "] in ";
+
+	const auto extension_begin = line.find(extension);
+	if(extension_begin == std::string::npos)
+	{
+		return false;
+	}
+	auto number_begin = extension_begin + extension.size();
+	if(line.compare(number_begin, line_word.size(), line_word) == 0)
+	{
+		number_begin += line_word.size();
+	}
+	const auto number_end = std::min(line.find_first_not_of("0123456789", number_begin), line.size());
+	if(number_end == number_begin || number_end - number_begin > 9)
+	{
+		return false;
+	}
+	// A frame's path follows the offset in its method, "Method () [0x00012] in <path>", or without one the method's
+	// parameters, and may hold spaces; elsewhere it is the word before the number.
+	auto method_end = line.rfind(path_start, extension_begin);
+	if(method_end == std::string::npos)
+	{
+		method_end = line.rfind(") in ", extension_begin);
+	}
+	const auto word_begin = line.find_last_of(" \t", extension_begin) + 1;
+	const auto path_begin = method_end == std::string::npos ? word_begin : method_end + path_start.size();
+	const auto path_end = extension_begin + extension.size() - 1;
+	frame.file_name = line.substr(path_begin, path_end - path_begin);
+	frame.line = std::stoi(line.substr(number_begin, number_end - number_begin));
+	return true;
+}
+} // namespace
+
 auto extract_relevant_stack_frame(const std::string& input) -> stack_frame_info
 {
-	// Regex to capture:
-	//   1) the file path ending with `.cs`
-	//   2) the line number after the colon
-	// Explanation of the pattern:
-	//   ([^\s]+\.cs)  -> matches non-whitespace until ".cs"
-	//   :(\d+)        -> a literal colon, then one or more digits
-	static const std::regex cs_regex(R"(([^\s]+\.cs):(\d+))");
-	std::smatch match;
-
-	std::istringstream iss(input);
+	std::istringstream lines(input);
 	std::string line;
-
-	// We'll store the first file/line match we find and then stop.
-	stack_frame_info result{};
-
-	while(std::getline(iss, line))
+	stack_frame_info frame{};
+	// The first line with a source is the topmost frame that has one.
+	while(std::getline(lines, line) && !parse_source_location(line, frame))
 	{
-		if(std::regex_search(line, match, cs_regex))
-		{
-			// match[1] is the .cs file path, match[2] is the line number
-			result.file_name = match[1].str();
-			result.line = std::stoi(match[2].str());
-			// Since we want the FIRST occurrence (topmost),
-			// we break immediately after finding it.
-			break;
-		}
 	}
-
-	return result;
+	return frame;
 }
 
 } // namespace mono

@@ -1,6 +1,6 @@
 #include "clr_exception.h"
 
-#include <regex>
+#include <algorithm>
 #include <sstream>
 
 namespace clr
@@ -79,27 +79,51 @@ auto consume_pending_exception() -> const char*
 	return pending_exception_payload.c_str();
 }
 
+namespace
+{
+/// Where a stack trace line names its source, "<path>.cs:line <number>" or "<path>.cs:<number>"; false when it names none.
+auto parse_source_location(const std::string& line, stack_frame_info& frame) -> bool
+{
+	static const std::string extension = ".cs:";
+	static const std::string line_word = "line ";
+	static const std::string path_start = ") in ";
+
+	const auto extension_begin = line.find(extension);
+	if(extension_begin == std::string::npos)
+	{
+		return false;
+	}
+	auto number_begin = extension_begin + extension.size();
+	if(line.compare(number_begin, line_word.size(), line_word) == 0)
+	{
+		number_begin += line_word.size();
+	}
+	const auto number_end = std::min(line.find_first_not_of("0123456789", number_begin), line.size());
+	if(number_end == number_begin || number_end - number_begin > 9)
+	{
+		return false;
+	}
+	// A frame's path follows its method's parameters and may hold spaces; elsewhere it is the word before the number.
+	const auto parameters_end = line.rfind(path_start, extension_begin);
+	const auto word_begin = line.find_last_of(" \t", extension_begin) + 1;
+	const auto path_begin = parameters_end == std::string::npos ? word_begin : parameters_end + path_start.size();
+	const auto path_end = extension_begin + extension.size() - 1;
+	frame.file_name = line.substr(path_begin, path_end - path_begin);
+	frame.line = std::stoi(line.substr(number_begin, number_end - number_begin));
+	return true;
+}
+} // namespace
+
 auto extract_relevant_stack_frame(const std::string& input) -> stack_frame_info
 {
-	static const std::regex cs_regex(R"(([^\s]+\.cs):(?:line )?(\d+))");
-	std::smatch match;
-
-	std::istringstream iss(input);
+	std::istringstream lines(input);
 	std::string line;
-
-	stack_frame_info result{};
-
-	while(std::getline(iss, line))
+	stack_frame_info frame{};
+	// The first line with a source is the topmost frame that has one.
+	while(std::getline(lines, line) && !parse_source_location(line, frame))
 	{
-		if(std::regex_search(line, match, cs_regex))
-		{
-			result.file_name = match[1].str();
-			result.line = std::stoi(match[2].str());
-			break;
-		}
 	}
-
-	return result;
+	return frame;
 }
 
 } // namespace clr
