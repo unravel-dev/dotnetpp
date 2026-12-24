@@ -1,6 +1,6 @@
-![windows](https://github.com/unravel-dev/monopp/actions/workflows/windows.yml/badge.svg)
-![linux](https://github.com/unravel-dev/monopp/actions/workflows/linux.yml/badge.svg)
-![macos](https://github.com/unravel-dev/monopp/actions/workflows/macos.yml/badge.svg)
+![windows](https://github.com/unravel-dev/dotnetpp/actions/workflows/windows.yml/badge.svg)
+![linux](https://github.com/unravel-dev/dotnetpp/actions/workflows/linux.yml/badge.svg)
+![macos](https://github.com/unravel-dev/dotnetpp/actions/workflows/macos.yml/badge.svg)
 
 # dotnetpp
 
