@@ -30,6 +30,13 @@ public:
 	auto get_type(const std::string& name) const -> clr_type;
 	auto get_type(const std::string& name_space, const std::string& name) const -> clr_type;
 
+	/**
+	 * Adds a folder where assemblies of this domain find the assemblies they
+	 * reference and the native libraries they import, after the places the
+	 * runtime looks in itself for an assembly, before them for a native library.
+	 */
+	void add_search_path(const std::string& path) const;
+
 	auto new_string(const std::string& str) const -> clr_string;
 
 	auto get_name() const -> std::string;

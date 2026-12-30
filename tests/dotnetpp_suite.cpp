@@ -2426,6 +2426,40 @@ void test_suite()
 		EXPECT_NOTHROWS(expression());
 	};
 
+#if DOTNETPP_BACKEND_CORECLR
+	TEST_CASE("dotnetpp : domain finds what its assemblies use in its search paths")
+	{
+		auto expression = []()
+		{
+			// Each lies in a folder of its own: the library's caller finds neither beside itself.
+			dotnet::compiler_params library;
+			library.files = {DATA_DIR "managed/search_path_library.cs"};
+			library.output_name = SEARCH_PATH_LIBRARY_DIR "/dotnetpp_tests_search_path_library.dll";
+			EXPECT(dotnet::compile(library) == true);
+
+			dotnet::compiler_params user;
+			user.files = {DATA_DIR "managed/search_path_user.cs"};
+			user.references = {library.output_name};
+			user.output_name = DATA_DIR "dotnetpp_tests_search_path_user.dll";
+			EXPECT(dotnet::compile(user) == true);
+
+			dotnet::domain child("dotnetpp_search_path");
+			child.add_search_path(SEARCH_PATH_LIBRARY_DIR);
+			child.add_search_path(SEARCH_PATH_NATIVE_DIR);
+			auto assembly = child.get_assembly(user.output_name);
+			auto type = assembly.get_type("Tests", "SearchPathUser");
+
+			auto add = dotnet::make_method_invoker<int(int, int)>(type, "AddInLibrary");
+			EXPECT(add(2, 3) == 5);
+			auto add_native = dotnet::make_method_invoker<int(int, int)>(type, "AddInNativeLibrary");
+			EXPECT(add_native(4, 5) == 9);
+			auto finds_missing = dotnet::make_method_invoker<bool()>(type, "FindsMissingLibrary");
+			EXPECT(finds_missing() == false);
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+#endif
+
 	TEST_CASE("dotnetpp : domain using System.Text.Json unloads")
 	{
 		// The bridge logs its verdict for every unloaded domain; a framework

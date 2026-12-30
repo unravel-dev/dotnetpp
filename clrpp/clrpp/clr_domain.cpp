@@ -31,7 +31,7 @@ clr_domain::clr_domain(const std::string& name)
 
 	for(const auto& path : get_default_search_paths())
 	{
-		bridge().domain_add_search_path(domain_, path.c_str());
+		add_search_path(path);
 	}
 }
 
@@ -59,6 +59,11 @@ clr_domain::~clr_domain()
 	reset_method_cache();
 	reset_property_cache();
 	reset_field_cache();
+}
+
+void clr_domain::add_search_path(const std::string& path) const
+{
+	bridge().domain_add_search_path(domain_, path.c_str());
 }
 
 void clr_domain::set_current_domain(const clr_domain& domain)

@@ -132,6 +132,64 @@ internal sealed class ClrppLoadContext : AssemblyLoadContext
         return null;
     }
 
+    /// <summary>
+    /// Finds a native library an assembly of this context imports in the search paths, under its name as written or
+    /// with the platform's prefix and extension. One that is not there is left to the runtime.
+    /// </summary>
+    protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
+    {
+        // A path is the caller's to resolve.
+        if (Path.GetFileName(unmanagedDllName) != unmanagedDllName)
+        {
+            return IntPtr.Zero;
+        }
+
+        string file;
+        lock (searchPaths)
+        {
+            file = searchPaths
+                .SelectMany(dir => GetNativeFileNames(unmanagedDllName).Select(name => Path.GetFullPath(Path.Combine(dir, name))))
+                .FirstOrDefault(IsNativeLibrary);
+        }
+
+        return file != null ? LoadUnmanagedDllFromPath(file) : IntPtr.Zero;
+    }
+
+    private static IEnumerable<string> GetNativeFileNames(string name)
+    {
+        var extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
+        yield return name;
+        yield return name + extension;
+        yield return "lib" + name;
+        yield return "lib" + name + extension;
+    }
+
+    /// <summary>Whether a file is there and holds no assembly: a wrapper can have the name of what it wraps.</summary>
+    private static bool IsNativeLibrary(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return false;
+        }
+
+        try
+        {
+            AssemblyName.GetAssemblyName(file);
+            return false;
+        }
+        catch (BadImageFormatException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>The assembly of this simple name the context holds; null when it holds none.</summary>
+    public Assembly FindLoaded(string name)
+    {
+        return Assemblies.FirstOrDefault(
+            assembly => string.Equals(assembly.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
     public Assembly LoadFromPath(string path)
     {
         // Load through a memory stream so the file on disk stays unlocked
@@ -257,7 +315,8 @@ public static partial class Bridge
                 return Intern(typeof(Bridge).Assembly);
             }
 
-            var assembly = alc.LoadFromPath(path);
+            // Resolving a reference of another assembly may have loaded it from the search paths already.
+            var assembly = alc.FindLoaded(requestedName.Name) ?? alc.LoadFromPath(path);
 
             // Make the assembly's own directory a dependency search path.
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
