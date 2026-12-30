@@ -41,6 +41,26 @@ auto pick_matching_version_subdir(const std::string& base, const std::vector<int
 	return best;
 }
 
+/// The dotnet roots the C# compiler and the framework reference assemblies are looked for in: the root of the
+/// started runtime first, then the roots init searches and the usual install places.
+auto get_compiler_roots() -> std::vector<std::string>
+{
+	std::vector<std::string> roots;
+	if(!bridge_detail::dotnet_root().empty())
+	{
+		roots.push_back(bridge_detail::dotnet_root());
+	}
+	for(const auto& path : bridge_detail::candidate_dotnet_roots(g_comp_paths ? g_comp_paths->config_dir : std::string{}))
+	{
+		roots.push_back(path);
+	}
+	for(const auto& path : get_common_library_paths())
+	{
+		roots.push_back(path);
+	}
+	return roots;
+}
+
 /*
  * Directory with the framework reference assemblies of the target framework
  * (CLRPP_DOTNET_VERSION). Unlike mcs, csc has no implicit standard library, so
@@ -72,18 +92,7 @@ auto find_reference_assemblies_dir() -> std::string
 	}
 
 	const auto target = path_utils::parse_version(get_dotnet_version());
-
-	std::vector<std::string> roots;
-	if(!bridge_detail::dotnet_root().empty())
-	{
-		roots.push_back(bridge_detail::dotnet_root());
-	}
-	for(const auto& path : get_common_library_paths())
-	{
-		roots.push_back(path);
-	}
-
-	for(const auto& root : roots)
+	for(const auto& root : get_compiler_roots())
 	{
 		auto packs = root + "/packs/Microsoft.NETCore.App.Ref";
 		auto version = pick_matching_version_subdir(packs, target);
@@ -180,26 +189,11 @@ auto pick_compiler_sdk(const std::string& sdk_dir, const std::vector<int>& targe
 	return best;
 }
 
-/// The Roslyn compiler shipped with the preferred / newest SDK: in the root of the started runtime first,
-/// then the roots init searches and the usual install places.
+/// The Roslyn compiler shipped with the preferred / newest SDK of the first root that has one.
 auto find_compiler_sdk() -> compiler_sdk
 {
-	std::vector<std::string> roots;
-	if(!bridge_detail::dotnet_root().empty())
-	{
-		roots.push_back(bridge_detail::dotnet_root());
-	}
-	for(const auto& path : bridge_detail::candidate_dotnet_roots(g_comp_paths ? g_comp_paths->config_dir : std::string{}))
-	{
-		roots.push_back(path);
-	}
-	for(const auto& path : get_common_library_paths())
-	{
-		roots.push_back(path);
-	}
-
 	const auto target = path_utils::parse_version(get_dotnet_version());
-	for(const auto& root : roots)
+	for(const auto& root : get_compiler_roots())
 	{
 		const auto sdk_dir = root + "/sdk";
 		const auto version = pick_compiler_sdk(sdk_dir, target);
@@ -253,28 +247,25 @@ auto quote_if_needed(std::string s) -> std::string
 	return s;
 }
 
-/// Framework reference assemblies, resolved once.
-auto framework_references() -> const std::vector<std::string>&
+/// The framework reference assemblies, looked up for each compile: init finds the ones beside the bridge, so
+/// what a compile before it used does not stay.
+auto framework_references() -> std::vector<std::string>
 {
-	static const std::vector<std::string> refs = []()
+	std::vector<std::string> result;
+	auto dir = find_reference_assemblies_dir();
+	if(dir.empty())
 	{
-		std::vector<std::string> result;
-		auto dir = find_reference_assemblies_dir();
-		if(dir.empty())
-		{
-			log_message("clrpp: framework reference assemblies not found (packs/Microsoft.NETCore.App.Ref); "
-						"install a .NET SDK or set compiler_paths::reference_assemblies_dir - "
-						"compilation will fail with CS0518 errors",
-						"error");
-			return result;
-		}
-		for(const auto& name : path_utils::list_files(dir, ".dll"))
-		{
-			result.push_back(dir + "/" + name);
-		}
+		log_message("clrpp: framework reference assemblies not found (packs/Microsoft.NETCore.App.Ref); "
+					"install a .NET SDK or set compiler_paths::reference_assemblies_dir - "
+					"compilation will fail with CS0518 errors",
+					"error");
 		return result;
-	}();
-	return refs;
+	}
+	for(const auto& name : path_utils::list_files(dir, ".dll"))
+	{
+		result.push_back(dir + "/" + name);
+	}
+	return result;
 }
 
 enum class csc_arg_style

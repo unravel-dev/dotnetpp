@@ -29,6 +29,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef __APPLE__
+#include <climits>
+#include <mach-o/dyld.h>
+#endif
+
 namespace clr
 {
 namespace path_utils
@@ -100,7 +105,17 @@ auto current_executable_path() -> std::string
 	DWORD len = ::GetModuleFileNameA(nullptr, buffer, sizeof(buffer));
 	return len > 0 ? std::string(buffer, len) : std::string{};
 #elif defined(__APPLE__)
-	return {};
+	// Without a buffer the call answers with the size it needs.
+	uint32_t size = 0;
+	::_NSGetExecutablePath(nullptr, &size);
+	std::vector<char> buffer(size);
+	if(::_NSGetExecutablePath(buffer.data(), &size) != 0)
+	{
+		return {};
+	}
+	// The path is the one the process was started by: it may hold symbolic links and "..".
+	char resolved[PATH_MAX]{};
+	return ::realpath(buffer.data(), resolved) != nullptr ? std::string(resolved) : std::string(buffer.data());
 #else
 	char buffer[4096]{};
 	ssize_t len = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);

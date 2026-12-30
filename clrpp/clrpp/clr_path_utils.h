@@ -23,6 +23,7 @@ auto path_join(const std::string& a, const std::string& b) -> std::string;
 
 auto path_exists(const std::string& path) -> bool;
 
+/// The file of the running program; empty when the system does not tell.
 auto current_executable_path() -> std::string;
 
 auto current_directory() -> std::string;

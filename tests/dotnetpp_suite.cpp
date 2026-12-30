@@ -18,6 +18,7 @@
 
 #if DOTNETPP_BACKEND_CORECLR
 #include <clrpp/clr_bridge.h>
+#include <clrpp/clr_path_utils.h>
 #ifdef _WIN32
 #include <direct.h>
 #else
@@ -52,6 +53,22 @@ void make_folders(const std::string& path)
 		}
 	}
 }
+
+/// Sets or, with an empty value, removes a variable of the environment.
+void put_env(const char* name, const std::string& value)
+{
+#ifndef _WIN32
+	if(value.empty())
+	{
+		::unsetenv(name);
+		return;
+	}
+#endif
+	clr::path_utils::set_env(name, value);
+}
+
+/// The dotnet root of folders alone that DOTNET_ROOT names before init.
+const char* const LOOKUP_ROOT = DATA_DIR "dotnetpp_tests_lookup_root";
 
 /// The versions of installs, sorted: a folder listing has no order.
 auto sorted_versions(const std::vector<dotnet::dotnet_install>& installs) -> std::vector<std::string>
@@ -252,6 +269,46 @@ auto PackTest_NativeBumpId(uint32_t id) -> uint32_t
 auto PackTest_NativeNextChar(char16_t value) -> char16_t
 {
 	return static_cast<char16_t>(value + 1);
+}
+
+void test_lookup_before_init()
+{
+#if DOTNETPP_BACKEND_CORECLR
+	TEST_CASE("dotnetpp : before init, DOTNET_ROOT gives the compiler and the framework it compiles against")
+	{
+		auto expression = [&]()
+		{
+			const std::string root = LOOKUP_ROOT;
+			const auto version = dotnet::get_dotnet_version();
+			const std::string compiler_dir = root + "/sdk/" + version + ".100/Roslyn/bincore";
+			const std::string framework_dir = root + "/packs/Microsoft.NETCore.App.Ref/" + version + ".1/ref/net" + version;
+			make_folders(compiler_dir);
+			make_folders(framework_dir);
+			std::ofstream(compiler_dir + "/csc.dll") << "";
+			std::ofstream(framework_dir + "/System.Runtime.dll") << "";
+
+			const auto variable = clr::path_utils::get_env("DOTNET_ROOT");
+			put_env("DOTNET_ROOT", root);
+			const auto compile = dotnet::create_compile_command(dotnet::compiler_params{});
+			put_env("DOTNET_ROOT", variable);
+			EXPECT(compile.find(compiler_dir + "/csc.dll") != std::string::npos);
+			EXPECT(compile.find(framework_dir + "/System.Runtime.dll") != std::string::npos);
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+
+	TEST_CASE("dotnetpp : the running program's file is known")
+	{
+		auto expression = [&]()
+		{
+			// Init looks for the bridge beside it, whatever the working directory is.
+			const auto program = clr::path_utils::current_executable_path();
+			EXPECT(program.find("monopp_test") != std::string::npos);
+			EXPECT(clr::path_utils::path_exists(program));
+		};
+		EXPECT_NOTHROWS(expression());
+	};
+#endif
 }
 
 void test_suite()
@@ -2245,6 +2302,8 @@ void test_suite()
 			const auto language_version = std::to_string(target_major + CSHARP_VERSION_ABOVE_DOTNET_MAJOR);
 			EXPECT(rsp.find("-langversion:" + language_version) != std::string::npos);
 			EXPECT(rsp.find("net" + dotnet::get_dotnet_version()) != std::string::npos);
+			// What a compile before init found does not stay: the framework beside the bridge is used now.
+			EXPECT(rsp.find(LOOKUP_ROOT) == std::string::npos);
 		};
 		EXPECT_NOTHROWS(expression());
 	};
